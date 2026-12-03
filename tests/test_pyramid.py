@@ -162,7 +162,7 @@ def test_different_last_author_steals_the_pyramid() -> None:
     )
     assert outcome.stolen is True
     assert reaction_text(outcome) == (
-        "SipTime Well that was rude! @Carol just stole a 4 pyramid from @Alice!"
+        "SipTime Well that was rude! @Carol just stole a 4 wide Kappa pyramid from @Alice!"
     )
 
 
@@ -192,7 +192,7 @@ def test_deviation_after_peak_collapses_and_names_breaker() -> None:
     outcome = detector.feed(line("hello there", author="Mallory", user_id="9"))
     assert outcome.kind == "collapse"
     assert reaction_text(outcome) == (
-        "FailFish The pyramid has collapsed thanks to @Mallory! You have been cursed."
+        "FailFish The Kappa pyramid has collapsed thanks to @Mallory! You have been cursed."
     )
 
 
@@ -208,15 +208,53 @@ def test_wrong_count_after_peak_also_collapses() -> None:
 @pytest.mark.parametrize(
     "intruder",
     [
-        "Kappa",  # too early in the descent
-        "FailFish",  # a 1-wide line of a different emote
+        "Kappa",  # same emote, but too early in the descent
+        "FailFish",  # a one-word message of a different emote
+        "no",  # an ordinary word typed once
     ],
 )
-def test_one_wide_lines_never_collapse(intruder: str) -> None:
+def test_one_wide_deviation_after_peak_collapses(intruder: str) -> None:
     detector = PyramidDetector()
     for count in (1, 2, 3, 4, 3):
         detector.feed(line("Kappa " * count))
-    assert detector.feed(line(intruder, author="Mallory", user_id="9")).kind == "none"
+    outcome = detector.feed(line(intruder, author="Mallory", user_id="9"))
+    assert outcome.kind == "collapse"
+    assert outcome.breaker == "Mallory"
+    assert outcome.emote == "Kappa"
+    assert outcome.width == 4
+    assert reaction_text(outcome) == (
+        "FailFish The Kappa pyramid has collapsed thanks to @Mallory! You have been cursed."
+    )
+
+
+def test_one_wide_line_on_the_way_up_still_resets_silently() -> None:
+    detector = PyramidDetector()
+    detector.feed(line("Kappa"))
+    detector.feed(line("Kappa Kappa"))
+    assert detector.feed(line("Kappa", author="Mallory", user_id="9")).kind == "none"
+
+    outcome = feed_pyramid(detector, 3)
+    assert outcome.kind == "complete"
+    assert outcome.stolen is False
+
+
+def test_wrong_one_word_at_the_end_collapses() -> None:
+    detector = PyramidDetector()
+    for count in (1, 2, 3, 4, 3, 2):
+        detector.feed(line("Kappa " * count))
+    outcome = detector.feed(line("no", author="Mallory", user_id="9"))
+    assert outcome.kind == "collapse"
+    assert outcome.breaker == "Mallory"
+
+
+def test_expected_closing_one_still_completes() -> None:
+    detector = PyramidDetector()
+    for count in (1, 2, 3, 4, 3, 2):
+        detector.feed(line("Kappa " * count))
+    outcome = detector.feed(line("Kappa", author="Carol", user_id="3"))
+    assert outcome.kind == "complete"
+    assert outcome.width == 4
+    assert outcome.stolen is True
 
 
 def test_case_change_breaks_the_pyramid() -> None:
@@ -285,6 +323,28 @@ async def test_module_reacts_through_twitch_service(settings) -> None:
             "7",
             "@Alice has built a 4-wide Kappa pyramid. "
             "That's not a pyramid, surely you can do better!",
+        )
+    ]
+    await module.stop()
+
+
+async def test_one_word_collapse_is_posted_to_chat(settings) -> None:
+    twitch = FakeTwitch()
+    module = make_module(settings, twitch=twitch, status=LiveStatusService())
+    await module.setup()
+
+    for count in (1, 2, 3, 4, 3):
+        await module.context.router.dispatch_event(
+            "message", event("Kappa " * count)
+        )
+    await module.context.router.dispatch_event(
+        "message", event("no", author="Mallory", user_id="9")
+    )
+
+    assert twitch.sent == [
+        (
+            "7",
+            "FailFish The Kappa pyramid has collapsed thanks to @Mallory! You have been cursed.",
         )
     ]
     await module.stop()

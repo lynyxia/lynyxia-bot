@@ -9,9 +9,10 @@ Two details matter:
 
 * Only the first and last lines matter for theft — other people may contribute
   in the middle without it counting as stolen.
-* A 1-wide line never collapses a pyramid. It either finishes the descent or
-  silently starts a fresh candidate, because single-emote messages are far too
-  common in chat to treat as a collapse.
+* On the way up, a 1-wide line silently starts a fresh candidate, because
+  single-emote messages are far too common in chat to treat as a collapse.
+  After the peak, the only valid 1-wide line is the closing 1 of this exact
+  pyramid; any other one-word message collapses it.
 """
 
 from __future__ import annotations
@@ -87,7 +88,10 @@ class PyramidDetector:
             self._start_candidate(line)
             return Outcome()
 
-        # Single-emote lines never collapse anything.
+        # Single-emote lines are normal chat noise on the way up, so they
+        # silently (re)start a candidate. After the peak, the only valid
+        # 1-wide line is the closing 1 of this exact pyramid; anything else
+        # is a deviation and must collapse it.
         if line.emote is not None and line.width == 1:
             if (
                 self._phase == DESCENDING
@@ -95,6 +99,8 @@ class PyramidDetector:
                 and line.emote == self._emote
             ):
                 return self._complete(line)
+            if self._phase == DESCENDING:
+                return self._deviation(line)
             self._start_candidate(line)
             return Outcome()
 
@@ -143,7 +149,12 @@ class PyramidDetector:
     def _deviation(self, line: ChatLine) -> Outcome:
         """Handle a non-1-wide line that does not continue the sequence."""
         if self._phase == DESCENDING:
-            outcome = Outcome(kind="collapse", breaker=line.author_name)
+            outcome = Outcome(
+                kind="collapse",
+                width=self._peak,
+                emote=self._emote,
+                breaker=line.author_name,
+            )
             self.reset()
             return outcome
         # Deviations on the way up are normal chat noise; start over quietly.

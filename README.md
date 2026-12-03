@@ -559,12 +559,13 @@ Rules:
   reaction fires on the final line; `width` is the peak.
 - Other people may contribute in the middle. It only counts as **stolen** when
   the *last* line is from a different user (by Twitch ID) than the *first*:
-  `SipTime Well that was rude! <thief> just stole a <width> pyramid from <user>!`
+  `SipTime Well that was rude! <thief> just stole a <width> wide <emote> pyramid from <user>!`
 - A deviation **on the way up** resets the candidate silently. Only a
   deviation **after the peak** produces
-  `FailFish The pyramid has collapsed thanks to <user>! You have been cursed.`
-- A 1-wide line never collapses a pyramid: it either completes the descent or
-  quietly starts a new candidate. Pyramids below width 3 get no reaction.
+  `FailFish The <emote> pyramid has collapsed thanks to <user>! You have been cursed.`
+- A 1-wide line on the way up quietly starts a new candidate. After the peak,
+  only the matching final `1` completes the pyramid; any other one-word
+  message collapses it. Pyramids below width 3 get no reaction.
 - State is per channel and in memory; there is no time window or width cap —
   a breaking message resets the candidate.
 - There are no commands. Reactions go through the shared send queue, so

@@ -40,9 +40,12 @@ TIERS: tuple[tuple[int | None, str], ...] = (
 )
 
 COLLAPSE = (
-    "FailFish The pyramid has collapsed thanks to {user}! You have been cursed."
+    "FailFish The {emote} pyramid has collapsed thanks to {user}! You have been cursed."
 )
-STOLEN = "SipTime Well that was rude! {thief} just stole a {width} pyramid from {user}!"
+STOLEN = (
+    "SipTime Well that was rude! {thief} just stole a {width} wide "
+    "{emote} pyramid from {user}!"
+)
 
 
 def mention(name: str) -> str:
@@ -55,11 +58,12 @@ def mention(name: str) -> str:
 def reaction_text(outcome: Outcome) -> str:
     """Render the single chat message for a completion or collapse."""
     if outcome.kind == "collapse":
-        return COLLAPSE.format(user=mention(outcome.breaker))
+        return COLLAPSE.format(user=mention(outcome.breaker), emote=outcome.emote)
     if outcome.stolen:
         return STOLEN.format(
             thief=mention(outcome.finisher),
             width=outcome.width,
+            emote=outcome.emote,
             user=mention(outcome.starter),
         )
     template = next(
