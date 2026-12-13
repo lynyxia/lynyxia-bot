@@ -16,6 +16,7 @@ async def test_application_lifecycle(settings, fake_database, fake_bot) -> None:
         "ai_chat",
         "lynyxia",
         "livepass",
+        "echo",
         "trivia",
         "pyramid",
         "unused_emotes",

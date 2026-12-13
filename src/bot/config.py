@@ -264,6 +264,7 @@ class Settings(BaseSettings):
             "ai_chat",
             "lynyxia",
             "livepass",
+            "echo",
             "trivia",
             "pyramid",
             "unused_emotes",

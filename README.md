@@ -24,6 +24,7 @@ src/bot/
 │   ├── base.py              # Module / ModuleContext contract
 │   ├── ai_chat/             # personas, allowlist, LLM + tools
 │   ├── chat_logger/         # batched chat message persistence
+│   ├── echo/                # !echo admin chat messages
 │   ├── ecount/              # !ecount emote usage counts
 │   ├── lines/               # !lines per-user message counts
 │   ├── livepass/            # !livepass per-channel live allowlist
@@ -306,6 +307,19 @@ allowed through, so an admin can never be locked out of re-enabling output.
 The state is stored per channel in PostgreSQL (`channel_states`) and survives
 restarts; channels without a stored row are enabled by default. Unauthorized
 users are ignored silently.
+
+### Admin echo
+
+| Command | Permission | Purpose |
+| --- | --- | --- |
+| `!echo <message>` | bot admin | Say the message in chat as a normal line |
+
+For example, `!echo !vanish` makes the bot post `!vanish` in the channel.
+Multiple words are joined with single spaces. The echoed text goes through the
+normal send path, so the blocklist, rate limiting and `!lynyxia` output gate
+still apply, and the bot ignores its own messages. Only users in
+`BOT_ADMIN_USER_IDS` may use it; everyone else is ignored silently and a bare
+`!echo` prints usage.
 
 ### Live-mode command gating
 
@@ -902,6 +916,11 @@ supported in this milestone.
 - Admin/owner-only `!emotesets` comparing owned 7TV sets pairwise
 - Shared `BOT_REPORTS` config and report services used by both commands
 - Capped set count, escaped HTML and per-report-type in-flight locks
+
+**Milestone 15 — admin echo (done)**
+
+- `!echo <message>` lets bot admins make the bot say a normal line in chat
+- Plain (non-threaded) sends through the shared queue, blocklist and output gate
 
 **Explicitly deferred to later milestones**
 
