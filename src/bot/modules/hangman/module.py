@@ -1,8 +1,8 @@
-"""Hangman in chat: ``!hangman`` starts a round, ``!guess <letter>`` plays it.
+"""Hangman in chat: ``!hangman`` starts, ``!guess <letter|word>`` plays it.
 
 One round runs per channel at a time. Words come from a user-supplied text file
 that is re-read on every ``!hangman``, so adding words needs no bot restart.
-Everyone in the channel may guess; the person who reveals the last letter wins.
+Everyone may guess; the last correct letter or a correct whole word wins.
 All output uses ``ctx.reply`` and therefore the shared send queue, blocklist and
 per-channel output gate. While the stream is live, starting a round is subject
 to the normal live gate, but ``!guess`` is exempt so viewers can still play.
@@ -26,7 +26,7 @@ NO_WORDS = "No hangman words found. Add words to bot_data/hangman.txt."
 NO_GAME = "No hangman game is running. Type !hangman to start one."
 ALREADY = "A hangman game is already running here. Use !hangman status to see it."
 USAGE_HANGMAN = "Usage: !hangman [start|status|cancel]"
-USAGE_GUESS = "Usage: !guess <letter>"
+USAGE_GUESS = "Usage: !guess <letter> or !guess <word>"
 ONLY_STARTER = "Only the person who started this game can cancel it."
 
 Responder = Callable[[str], Awaitable[None]]
@@ -113,8 +113,9 @@ class HangmanModule(Module):
                 self._sessions[ctx.channel_id] = session
                 self._schedule_timer(ctx.channel_id, session)
                 reply = (
-                    f"Hangman! Guess a letter with !guess <letter>. "
-                    f"{self._board(session)} | Started by {mention(name)}"
+                    f"{mention(name)} has started a game of Hangman! "
+                    f"Guess a letter with !guess <letter>. "
+                    f"The word is: {self._board(session)} "
                 )
         await ctx.reply(reply)
 
@@ -123,8 +124,10 @@ class HangmanModule(Module):
             return
         status = self.context.services.live_status
         live = status is not None and status.is_live(ctx.channel_id)
-        letter = ctx.args[0].strip().upper() if ctx.args else ""
-        if len(letter) != 1 or not letter.isalpha():
+        guess = ctx.args[0].strip().upper() if ctx.args else ""
+        is_letter = len(guess) == 1 and guess.isalpha()
+        is_word = 1 < len(guess) <= self.config.max_word_length and guess.isalpha()
+        if not (is_letter or is_word):
             # Even while playing, malformed guesses should not spam a live chat.
             if not live:
                 await ctx.reply(USAGE_GUESS)
@@ -139,16 +142,37 @@ class HangmanModule(Module):
                 # game should make the bot speak.
                 if not live:
                     reply = NO_GAME
-            elif letter in session.guessed:
+            elif is_word:
+                # A whole word wins outright; a wrong one costs one strike.
+                if guess == session.word:
+                    self._sessions.pop(ctx.channel_id, None)
+                    self._cancel_timer(session)
+                    reply = (
+                        f"{mention(name)} guessed the whole word! "
+                        f"It was {session.word}."
+                    )
+                else:
+                    session.wrong.append(guess)
+                    if len(session.wrong) >= self.config.max_wrong:
+                        self._sessions.pop(ctx.channel_id, None)
+                        self._cancel_timer(session)
+                        reply = f"Out of guesses! The word was {session.word}."
+                    else:
+                        self._schedule_timer(ctx.channel_id, session)
+                        reply = (
+                            f"{mention(name)} guessed {guess} - wrong! "
+                            f"{self._board(session)}"
+                        )
+            elif guess in session.guessed:
                 self._schedule_timer(ctx.channel_id, session)
                 reply = (
-                    f"{mention(name)} already guessed {letter}. "
+                    f"{mention(name)} already guessed {guess}. "
                     f"{self._board(session)}"
                 )
             else:
-                session.guessed.add(letter)
-                if letter not in session.word:
-                    session.wrong.append(letter)
+                session.guessed.add(guess)
+                if guess not in session.word:
+                    session.wrong.append(guess)
                 if all(char in session.guessed for char in session.word):
                     self._sessions.pop(ctx.channel_id, None)
                     self._cancel_timer(session)
@@ -162,9 +186,9 @@ class HangmanModule(Module):
                     reply = f"Out of guesses! The word was {session.word}."
                 else:
                     self._schedule_timer(ctx.channel_id, session)
-                    outcome = "correct" if letter in session.word else "wrong"
+                    outcome = "correct" if guess in session.word else "wrong"
                     reply = (
-                        f"{mention(name)} guessed {letter} - {outcome}! "
+                        f"{mention(name)} guessed {guess} - {outcome}! "
                         f"{self._board(session)}"
                     )
         if reply is not None:
@@ -211,7 +235,11 @@ class HangmanModule(Module):
         masked = " ".join(
             char if char in session.guessed else "_" for char in session.word
         )
-        wrong = ", ".join(session.wrong) if session.wrong else "none"
+        # Whole-word guesses can be long; keep the board within chat limits.
+        wrong = ", ".join(
+            entry if len(entry) <= 12 else entry[:9] + "..."
+            for entry in session.wrong
+        ) or "none"
         return (
             f"{masked} | Wrong: {wrong} "
             f"({len(session.wrong)}/{self.config.max_wrong})"

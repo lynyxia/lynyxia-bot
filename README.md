@@ -574,12 +574,14 @@ restart.
 | `!hangman` | anyone (when commands are allowed) | Start a round with a random word |
 | `!hangman status` | anyone (when commands are allowed) | Show the current board |
 | `!hangman cancel` | the starter, or bot admin / channel owner | End the round and reveal the word |
-| `!guess <letter>` | anyone | Guess a single letter |
+| `!guess <letter\|word>` | anyone | Guess a single letter or the whole word |
 
 Only one round runs per channel. **Anyone** may guess, and the person who
 reveals the last letter wins; six wrong guesses reveal the word and end the
-round. Repeated guesses do not cost a strike. Each guess (even a duplicate)
-resets a 120-second inactivity timer, which reveals the word when it expires.
+round. A correct whole-word guess (`!guess hangman`) wins outright, while a
+wrong one costs a single strike. Repeated letter guesses do not cost a strike.
+Each guess (even a duplicate) resets a 120-second inactivity timer, which
+reveals the word when it expires.
 Several recent words are avoided so the same word does not repeat back-to-back.
 
 Updates are a single compact line, e.g. `H A _ _ M A _ | Wrong: E,T (2/6)`.

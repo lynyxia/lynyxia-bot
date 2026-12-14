@@ -98,7 +98,7 @@ def test_report_lists_both_directions_and_escapes_values() -> None:
     assert "Animated, 2 tags" in html
     assert 'src="https://cdn.7tv.app/emote/2/2x.webp"' in html
     assert "&lt;channel&gt;" in html
-    assert "Qwen 3.6 35B" in html
+    assert "Tencent Hy4 Flash" in html
     assert "Only the first few emote sets" not in html
 
 

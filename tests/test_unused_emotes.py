@@ -107,7 +107,7 @@ def test_report_html_escapes_untrusted_values() -> None:
     assert "&lt;channel&gt;" in report
     assert 'alt="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"' in report
     assert "2026-01-02 03:04:00 UTC" in report
-    assert "Qwen 3.6 35B" in report  # requested footer is retained
+    assert "Tencent Hy4 Flash" in report  # shared footer is retained
     assert "Kappa" not in report
 
 

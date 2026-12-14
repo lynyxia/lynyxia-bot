@@ -11,6 +11,7 @@ from bot.core.permissions import PermissionService
 from bot.modules.base import ModuleContext
 from bot.modules.hangman import HangmanModule
 from bot.modules.hangman.config import HangmanConfig
+from bot.modules.hangman.module import USAGE_GUESS
 from bot.modules.hangman.words import load_words
 from bot.services import Services
 from bot.services.live_status import LiveStatusService
@@ -101,8 +102,8 @@ def test_load_words_missing_file_is_empty(tmp_path) -> None:
 async def test_start_shows_masked_board(settings, tmp_path) -> None:
     module, replies = await start(settings, tmp_path)
     assert len(replies) == 1
-    assert "_ _ _ _ _ | Wrong: none (0/6)" in replies[0]
-    assert "@chatter" in replies[0]
+    assert "@chatter has started a game of Hangman!" in replies[0]
+    assert "The word is: _ _ _ _ _ | Wrong: none (0/6)" in replies[0]
     assert module._sessions["7"].word == "KAPPA"
     await module.stop()
 
@@ -149,8 +150,8 @@ async def test_duplicate_guess_does_not_cost_a_strike(settings, tmp_path) -> Non
 
 async def test_invalid_guess_and_guess_without_game(settings, tmp_path) -> None:
     module = module_with_words(settings, tmp_path, "kappa")
-    assert (await guess(module, "ab"))[0] == "Usage: !guess <letter>"
-    assert (await guess(module, "1"))[0] == "Usage: !guess <letter>"
+    assert (await guess(module, "a-b"))[0] == USAGE_GUESS
+    assert (await guess(module, "1"))[0] == USAGE_GUESS
     assert "No hangman game" in (await guess(module, "e"))[0]
 
 
@@ -256,7 +257,7 @@ async def test_guess_replies_while_live_only_with_an_active_game(
     live.set_live("7", True)
     module, _ = await start(settings, tmp_path, live_status=live)
 
-    assert await guess(module, "ab") == []  # malformed guesses stay quiet too
+    assert await guess(module, "a-b") == []  # malformed guesses stay quiet too
     replies = await guess(module, "k")
     assert len(replies) == 1
     assert "K _ _ _ _" in replies[0]
@@ -271,4 +272,55 @@ async def test_guess_after_game_ends_goes_silent_again(settings, tmp_path) -> No
     await module.on_hangman(cancel_ctx)
 
     assert await guess(module, "e") == []
+    await module.stop()
+
+
+async def test_whole_word_guess_wins_case_insensitively(settings, tmp_path) -> None:
+    module, _ = await start(settings, tmp_path)
+
+    replies = await guess(module, "kappa")
+
+    assert "guessed the whole word" in replies[0]
+    assert "It was KAPPA." in replies[0]
+    assert "@chatter" in replies[0]
+    assert "7" not in module._sessions
+    await module.stop()
+
+
+async def test_wrong_whole_word_costs_one_strike(settings, tmp_path) -> None:
+    module, _ = await start(settings, tmp_path)
+
+    replies = await guess(module, "planet")
+
+    assert "guessed PLANET - wrong!" in replies[0]
+    assert "Wrong: PLANET (1/6)" in replies[0]
+    assert module._sessions["7"].wrong == ["PLANET"]
+    assert module._sessions["7"].guessed == set()
+    await module.stop()
+
+
+async def test_whole_word_guess_replies_while_live(settings, tmp_path) -> None:
+    live = LiveStatusService()
+    live.set_live("7", True)
+    module, _ = await start(settings, tmp_path, live_status=live)
+
+    replies = await guess(module, "KAPPA")
+
+    assert len(replies) == 1
+    assert "guessed the whole word" in replies[0]
+    await module.stop()
+
+
+async def test_overlong_guess_is_rejected(settings, tmp_path) -> None:
+    module = module_with_words(settings, tmp_path, "kappa")
+
+    assert (await guess(module, "a" * 65))[0] == USAGE_GUESS
+
+
+async def test_board_truncates_long_wrong_guess(settings, tmp_path) -> None:
+    module, _ = await start(settings, tmp_path)
+
+    replies = await guess(module, "ABCDEFGHIJKLMNO")
+
+    assert "ABCDEFGHI..." in replies[0]
     await module.stop()
