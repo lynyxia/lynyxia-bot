@@ -499,6 +499,14 @@ user. The reply uses the `username` stored with the message, so quotes from
 renamed users keep their old name. Requests for excluded or unknown users reply
 `User not found.`, and excluded users are also omitted from bare `!rq` results.
 
+Bare `!rq` picks by a random message ID and reads the next indexed message in
+that channel, instead of sorting every stored message by `random()`. Lookup time
+stays flat as the log grows (e.g. millions of messages), rather than scanning the
+whole channel on each request. This uses the `(channel_id, id)` index created by
+migration `0009`, so run `alembic upgrade head` when upgrading an existing
+installation. `!rq <username>` still uses `random()` over that user's messages,
+which is small enough to stay fast.
+
 All `!rq` replies are posted as a Twitch **threaded reply** to the command
 message, not as a standalone chat message. The quote format is:
 

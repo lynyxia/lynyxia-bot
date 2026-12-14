@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -180,13 +181,50 @@ class ChatMessageRepository(BaseRepository):
         channel_id: str,
         excluded_user_ids: Sequence[str] = (),
     ) -> ChatMessage | None:
-        stmt = select(ChatMessage).where(ChatMessage.channel_id == channel_id)
+        """Pick a random quote without sorting the whole channel.
+
+        ``ORDER BY random()`` evaluates random() for every message in the
+        channel, so ``!rq`` degrades into a full scan (seconds at millions of
+        rows). Since ``id`` is a unique, indexed sequence, it is enough to find
+        the channel's lowest/highest eligible ID, choose one in that range and
+        read the first eligible message at or after it. That is an index seek,
+        independent of how many messages the channel has. If the chosen ID
+        lands past the last message (gaps from deletions), the lookup wraps to
+        the first eligible message.
+        """
+        bounds = select(func.min(ChatMessage.id), func.max(ChatMessage.id)).where(
+            ChatMessage.channel_id == channel_id
+        )
         if excluded_user_ids:
-            stmt = stmt.where(ChatMessage.user_id.not_in(tuple(excluded_user_ids)))
-        stmt = stmt.order_by(func.random()).limit(1)
+            bounds = bounds.where(
+                ChatMessage.user_id.not_in(tuple(excluded_user_ids))
+            )
+
+        def at_or_after(min_id: int):
+            stmt = select(ChatMessage).where(
+                ChatMessage.channel_id == channel_id,
+                ChatMessage.id >= min_id,
+            )
+            if excluded_user_ids:
+                stmt = stmt.where(
+                    ChatMessage.user_id.not_in(tuple(excluded_user_ids))
+                )
+            return stmt.order_by(ChatMessage.id).limit(1)
+
         async with self.database.session() as session:
-            result = await session.execute(stmt)
-            return result.scalar_one_or_none()
+            lowest, highest = (await session.execute(bounds)).one()
+            if lowest is None or highest is None:
+                return None
+            target = random.randint(int(lowest), int(highest))
+            message = (
+                await session.execute(at_or_after(target))
+            ).scalar_one_or_none()
+            if message is None:
+                # The chosen ID fell in a gap after the last message.
+                message = (
+                    await session.execute(at_or_after(int(lowest)))
+                ).scalar_one_or_none()
+            return message
 
     async def get_recent_by_user(
         self, channel_id: str, user_id: str, limit: int

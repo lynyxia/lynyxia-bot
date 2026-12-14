@@ -13,6 +13,9 @@ from bot.database.models.base import Base
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
     __table_args__ = (
+        # Supports the keyset-based random quote lookup: filter by channel,
+        # seek by id, then order by id without a sort.
+        Index("ix_chat_messages_channel_id", "channel_id", "id"),
         Index("ix_chat_messages_channel_sent", "channel_id", "sent_at"),
         Index("ix_chat_messages_user_sent", "user_id", "sent_at"),
     )
