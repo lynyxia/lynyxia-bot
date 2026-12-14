@@ -30,8 +30,8 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /app /app
 COPY alembic.ini ./alembic.ini
-# Pre-create writable log/report directories and read-only personas/trivia mounts.
-RUN mkdir -p /app/logs /app/reports /app/personas /app/trivia && \
+# Pre-create writable log/report directories and read-only data mounts.
+RUN mkdir -p /app/logs /app/reports /app/personas /app/trivia /app/bot_data && \
     chown -R bot:bot /app
 
 USER bot

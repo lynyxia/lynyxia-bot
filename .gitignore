@@ -22,6 +22,8 @@ htmlcov/
 # Runtime data
 reports/*
 !reports/.gitkeep
+bot_data/*
+!bot_data/.gitkeep
 postgres_data/
 *.log
 logs.db

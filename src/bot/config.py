@@ -226,7 +226,8 @@ class LiveSettings(BaseModel):
     # Commands that work even while the streamer is live, so owners and admins
     # can always manage the bot (e.g. restore output or edit the pass list).
     exempt_commands: list[str] = Field(
-        default_factory=lambda: ["chatset", "livepass", "lynyxia"]
+        # ``guess`` is exempt so viewers can play a running game while live.
+        default_factory=lambda: ["chatset", "livepass", "lynyxia", "guess"]
     )
 
     @field_validator("exempt_commands", mode="before")
@@ -265,6 +266,7 @@ class Settings(BaseSettings):
             "lynyxia",
             "livepass",
             "echo",
+            "hangman",
             "trivia",
             "pyramid",
             "unused_emotes",

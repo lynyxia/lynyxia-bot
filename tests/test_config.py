@@ -126,6 +126,7 @@ def test_defaults_include_all_foundations_modules(settings) -> None:
         "lynyxia",
         "livepass",
         "echo",
+        "hangman",
         "trivia",
         "pyramid",
         "unused_emotes",
@@ -144,7 +145,12 @@ def test_report_settings_normalize_url_prefix() -> None:
 def test_live_gate_defaults_and_list_normalization() -> None:
     live = LiveSettings()
     assert live.enabled is True
-    assert set(live.exempt_commands) == {"chatset", "livepass", "lynyxia"}
+    assert set(live.exempt_commands) == {
+        "chatset",
+        "livepass",
+        "lynyxia",
+        "guess",
+    }
     assert LiveSettings(exempt_commands="livepass").exempt_commands == ["livepass"]
 
 

@@ -25,6 +25,7 @@ src/bot/
 │   ├── ai_chat/             # personas, allowlist, LLM + tools
 │   ├── chat_logger/         # batched chat message persistence
 │   ├── echo/                # !echo admin chat messages
+│   ├── hangman/             # !hangman/!guess, words from bot_data/hangman.txt
 │   ├── ecount/              # !ecount emote usage counts
 │   ├── lines/               # !lines per-user message counts
 │   ├── livepass/            # !livepass per-channel live allowlist
@@ -243,6 +244,7 @@ Example module configuration:
 BOT_MODULE__AI_CHAT='{"default_persona":"generic.md","cooldown_seconds":5}'
 BOT_MODULE__CHAT_LOGGER='{"batch_size":100,"flush_interval_seconds":2,"queue_maxsize":2000,"retention_days":30}'
 BOT_MODULE__ECOUNT='{"default_days":365,"max_days":3650}'
+BOT_MODULE__HANGMAN='{"word_file":"bot_data/hangman.txt","max_wrong":6,"inactivity_seconds":120}'
 BOT_MODULE__LINES='{"date_format":"%Y-%m-%d %H:%M:%S"}'
 BOT_MODULE__TRIVIA='{"directory":"trivia","timeout_seconds":60,"hint_delay_seconds":10,"similarity_threshold":0.9}'
 BOT_MODULE__PYRAMID='{"enabled":true}'
@@ -339,8 +341,10 @@ sent to the chat logger, so no chat message is ever skipped.
 Names are resolved to stable Twitch user IDs the same way as the AI chat
 allowlist. The channel owner and bot admins (`BOT_ADMIN_USER_IDS`) are always
 allowed while live, and `!livepass`, `!lynyxia` and `!chatset` are exempt from
-the gate so the bot can still be managed. `BOT_LIVE__ENABLED=false` turns the
-feature off globally; `BOT_LIVE__EXEMPT_COMMANDS` overrides the exempt list.
+the gate so the bot can still be managed. `!guess` is also exempt so viewers can
+play an already running game while live, but starting one with `!hangman`
+remains gated. `BOT_LIVE__ENABLED=false` turns the feature off globally;
+`BOT_LIVE__EXEMPT_COMMANDS` overrides the exempt list.
 
 Live state is tracked per channel via EventSub `stream.online` /
 `stream.offline` subscriptions and cached in memory. Because EventSub only
@@ -556,6 +560,39 @@ same normalization is applied to guesses, so typing `Andr&eacute;s` also works.
 Sessions are per channel, time out via async timers, and all output passes
 through the shared send queue and the per-channel output gate.
 
+### Hangman
+
+Words are read from `bot_data/hangman.txt` on the host, mounted read-only at
+`/app/bot_data`. The file is plain text, **one word per line**: blank lines and
+lines starting with `#` are skipped, duplicates are collapsed, and non-alphabetic
+or overlong entries are ignored. Words are treated case-insensitively and shown
+in uppercase. The file is re-read on every `!hangman`, so adding words needs no
+restart.
+
+| Command | Permission | Purpose |
+| --- | --- | --- |
+| `!hangman` | anyone (when commands are allowed) | Start a round with a random word |
+| `!hangman status` | anyone (when commands are allowed) | Show the current board |
+| `!hangman cancel` | the starter, or bot admin / channel owner | End the round and reveal the word |
+| `!guess <letter>` | anyone | Guess a single letter |
+
+Only one round runs per channel. **Anyone** may guess, and the person who
+reveals the last letter wins; six wrong guesses reveal the word and end the
+round. Repeated guesses do not cost a strike. Each guess (even a duplicate)
+resets a 120-second inactivity timer, which reveals the word when it expires.
+Several recent words are avoided so the same word does not repeat back-to-back.
+
+Updates are a single compact line, e.g. `H A _ _ M A _ | Wrong: E,T (2/6)`.
+While the stream is live, starting a round is restricted by the normal live
+gate, but `!guess` is exempt so viewers can still play. While live, `!guess`
+stays **silent** when no round is running — and for malformed guesses — so idle
+calls cannot spam chat; it replies only while a round is active. Offline it
+keeps its usual "No hangman game is running" reply. All output goes through the
+shared send queue, blocklist and `!lynyxia` output gate.
+
+Config keys: `word_file` (default `bot_data/hangman.txt`), `max_wrong` (`6`),
+`inactivity_seconds` (`120`), `max_word_length` (`64`) and `recent_words` (`10`).
+
 ### Pyramid watcher
 
 The passive `pyramid` module watches for emote pyramids — repeated copies of a
@@ -666,9 +703,10 @@ docker compose logs -f bot
 - Credentials come only from `.env`; none are baked into the image.
 - Compose publishes the OAuth callback port (default `8080`) so you can
   complete the one-time authorization from your browser.
-- `./personas` and `./trivia` are mounted read-only at `/app/personas` and
-  `/app/trivia`; `./logs` is bind-mounted at `/app/logs`, so `ai.log` is visible
-  on the host. The image's non-root user uses UID/GID `1000` by default
+- `./personas`, `./trivia` and `./bot_data` are mounted read-only at
+  `/app/personas`, `/app/trivia` and `/app/bot_data`; `./logs` is bind-mounted at
+  `/app/logs`, so `ai.log` is visible on the host. The image's non-root user
+  uses UID/GID `1000` by default
   (override with `BOT_UID`/`BOT_GID` build args if your host user differs).
 
 Stop everything (data volume is preserved):
@@ -929,6 +967,11 @@ supported in this milestone.
 
 - `!echo <message>` lets bot admins make the bot say a normal line in chat
 - Plain (non-threaded) sends through the shared queue, blocklist and output gate
+
+**Milestone 16 — hangman (done)**
+
+- `!hangman`/`!guess` with per-channel rounds, six strikes and a resetting timer
+- User-supplied `bot_data/hangman.txt` on a read-only Docker mount
 
 **Explicitly deferred to later milestones**
 

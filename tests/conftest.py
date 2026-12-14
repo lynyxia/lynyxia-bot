@@ -39,6 +39,7 @@ def settings() -> Settings:
             "lynyxia",
             "livepass",
             "echo",
+            "hangman",
             "trivia",
             "pyramid",
             "unused_emotes",

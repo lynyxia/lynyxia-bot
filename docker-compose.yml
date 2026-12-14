@@ -42,6 +42,8 @@ services:
       - ./personas:/app/personas:ro
       # Trivia category files (category_*.json) are supplied from the host.
       - ./trivia:/app/trivia:ro
+      # User-supplied game data (hangman.txt) is supplied from the host.
+      - ./bot_data:/app/bot_data:ro
       # AI request/reasoning/response logs are visible on the host.
       - ./logs:/app/logs
       # Generated HTML reports are written by the bot, so this mount is writable.
