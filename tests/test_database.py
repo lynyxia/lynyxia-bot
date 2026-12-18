@@ -126,6 +126,16 @@ async def test_repository_roundtrip() -> None:
             == 0
         )
 
+        # search() must select explicit columns so ChatSample can read
+        # row.user_id; an entity select would raise AttributeError here.
+        hits = await repository.search("7", "hello")
+        assert len(hits) == 1
+        assert hits[0].user_id == "42"
+        assert hits[0].username == "chatter"
+        assert hits[0].content == "hello world"
+        assert hits[0].sent_at is not None
+        assert await repository.search("7", "no such phrase") == []
+
         # Message stats: count and earliest timestamp in one query, per channel.
         first_ts = datetime.now(UTC) - timedelta(days=10)
         second_ts = datetime.now(UTC) - timedelta(days=2)

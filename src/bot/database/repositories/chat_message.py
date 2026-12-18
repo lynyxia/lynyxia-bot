@@ -514,9 +514,19 @@ class ChatMessageRepository(BaseRepository):
         is bound as a parameter, never interpolated into SQL.
         """
         escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        stmt = select(ChatMessage).where(
-            ChatMessage.channel_id == channel_id,
-            ChatMessage.content.ilike(f"%{escaped}%", escape="\\"),
+        # Select explicit columns: an entity select (select(ChatMessage)) keys
+        # its row by the entity name, so row.user_id below would not exist.
+        stmt = (
+            select(
+                ChatMessage.user_id,
+                ChatMessage.username,
+                ChatMessage.content,
+                ChatMessage.sent_at,
+            )
+            .where(
+                ChatMessage.channel_id == channel_id,
+                ChatMessage.content.ilike(f"%{escaped}%", escape="\\"),
+            )
         )
         if since is not None:
             stmt = stmt.where(ChatMessage.sent_at >= since)

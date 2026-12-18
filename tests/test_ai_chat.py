@@ -589,6 +589,45 @@ async def test_chat_executes_tool_calls_then_answers(settings, monkeypatch) -> N
     assert any(getattr(message, "content", None) == "tool result" for message in llm.calls[1])
 
 
+async def test_chat_survives_a_failing_tool(settings, monkeypatch) -> None:
+    responses = [
+        LLMResponse(
+            content=None,
+            tool_calls=[ToolCall(id="call-1", name="broken_tool", arguments={})],
+        ),
+        LLMResponse(content="Still answered."),
+    ]
+    llm = FakeLLM(responses)
+
+    class BrokenTool:
+        name = "broken_tool"
+        description = "Always fails"
+        parameters = {"type": "object", "properties": {}}
+
+        async def execute(self, _arguments: dict, _ctx: CommandContext) -> str:
+            raise RuntimeError("database blew up")
+
+    module, _channels, allowlist = make_module(
+        settings,
+        monkeypatch,
+        llm=llm,
+        config={"tools": [], "cooldown_seconds": 0},
+    )
+    await module.setup()
+    await allowlist.add("7", "99", "chatter")
+    tool = BrokenTool()
+    module._tools.append(tool)
+    module._tool_map[tool.name] = tool
+    ctx, replies = make_chat_ctx()
+
+    await module.on_chat(ctx)
+
+    assert replies == ["Still answered."]
+    assert len(llm.calls) == 2
+    tool_message = llm.calls[1][-1]
+    assert "lookup failed" in tool_message.content
+
+
 async def test_chat_prompt_identifies_requester_and_time(settings, monkeypatch) -> None:
     llm = FakeLLM([LLMResponse(content="Hi!")])
     module, _channels, allowlist = make_module(

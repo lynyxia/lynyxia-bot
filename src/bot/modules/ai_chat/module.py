@@ -393,11 +393,17 @@ class AIChatModule(Module):
             )
             for call in response.tool_calls:
                 tool = self._tool_map.get(call.name)
-                result = (
-                    await tool.execute(call.arguments, ctx)
-                    if tool is not None
-                    else "Unknown tool."
-                )
+                try:
+                    result = (
+                        await tool.execute(call.arguments, ctx)
+                        if tool is not None
+                        else "Unknown tool."
+                    )
+                except Exception as exc:
+                    # A failing tool must not drop the whole reply: log it and
+                    # feed an error string back so the model can still answer.
+                    self._ai.error(f"Tool {call.name} failed: {type(exc).__name__}")
+                    result = "That lookup failed; answer with the context you have."
                 self._ai.tool(call.name, call.arguments, result)
                 messages.append(
                     LLMMessage(
