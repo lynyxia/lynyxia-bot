@@ -418,10 +418,12 @@ class BotClient(commands.Bot):
         )
         content = getattr(message, "text", None) or getattr(message, "content", "") or ""
         # Chatterino inserts U+E0000 into messages to get around Twitch's
-        # unique-message limit. It has no meaning outside that, so strip every
-        # occurrence here: this is the single chat-ingestion boundary, so no
-        # module ever sees the character (events, commands or logs).
-        content = str(content).replace("\U000e0000", "")
+        # unique-message limit; U+034F (combining grapheme joiner) is another
+        # invisible character that survives split() and can turn a bare
+        # command into a bogus argument. Neither has a meaning in chat, so
+        # strip every occurrence here: this is the single chat-ingestion
+        # boundary, so no module ever sees them (events, commands or logs).
+        content = str(content).replace("\U000e0000", "").replace("\u034f", "")
 
         sent_at = as_utc(getattr(message, "timestamp", None))
 

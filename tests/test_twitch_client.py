@@ -402,6 +402,37 @@ async def test_chatterino_character_is_stripped_before_modules(settings) -> None
     assert seen_commands[1].args == ["@testbot", "question?"]
 
 
+async def test_combining_grapheme_joiner_is_stripped_before_modules(settings) -> None:
+    router = EventRouter()
+    seen_events: list[ChatMessageEvent] = []
+    seen_commands: list[CommandContext] = []
+
+    async def on_message(event: ChatMessageEvent) -> None:
+        seen_events.append(event)
+
+    async def on_rq(ctx: CommandContext) -> None:
+        seen_commands.append(ctx)
+
+    router.on_event("message", on_message)
+    router.on_command("rq", on_rq)
+    bot = make_bot(settings, router)
+
+    class Message:
+        # U+034F survives split(), so "!rq <CGJ>" would otherwise parse as a
+        # username lookup ("User not found.") instead of a bare !rq.
+        text = "\u034f!rq \u034f"
+        id = "msg-1"
+        timestamp = None
+        chatter = SimpleNamespace(id="99", name="chatter", display_name="Chatter")
+        broadcaster = SimpleNamespace(id="7", name="channel", display_name="Channel")
+
+    await bot.event_message(Message())
+
+    assert seen_events[0].content == "!rq "
+    assert seen_commands[0].command == "rq"
+    assert seen_commands[0].args == []
+
+
 async def test_message_timestamp_is_normalized_to_utc(settings) -> None:
     router = EventRouter()
     seen: list[ChatMessageEvent] = []
