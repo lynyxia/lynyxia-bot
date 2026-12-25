@@ -113,7 +113,10 @@ def test_complete_with_tools_maps_calls_and_reasoning() -> None:
     )
     usage = SimpleNamespace(model_dump=lambda: {"total_tokens": 12})
     response = SimpleNamespace(
-        choices=[SimpleNamespace(message=message)], usage=usage
+        choices=[
+            SimpleNamespace(message=message, finish_reason="tool_calls")
+        ],
+        usage=usage,
     )
     provider, calls = make_provider([response])
 
@@ -133,12 +136,37 @@ def test_complete_with_tools_maps_calls_and_reasoning() -> None:
     )
 
     assert result.content == "answer"
+    assert result.finish_reason == "tool_calls"
     assert result.reasoning == "thinking"
     assert result.tool_calls[0].name == "web_search"
     assert result.tool_calls[0].arguments == {"query": "cats"}
     assert result.usage == {"total_tokens": 12}
     assert calls[0]["model"] == "test-model"
     assert calls[0]["tools"][0]["function"]["name"] == "web_search"
+
+
+def test_complete_with_tools_exposes_length_truncation() -> None:
+    message = SimpleNamespace(
+        content=None, tool_calls=None, reasoning_content="still thinking"
+    )
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message, finish_reason="length")],
+        usage=None,
+    )
+    provider, _calls = make_provider([response])
+
+    result = asyncio.run(
+        provider.complete_with_tools(
+            [LLMMessage(role="user", content="hi")],
+            endpoint="test",
+            model="test-model",
+        )
+    )
+
+    assert result.content is None
+    assert result.finish_reason == "length"
+    assert result.tool_calls == []
+    assert result.reasoning == "still thinking"
 
 
 def test_message_payload_includes_tool_metadata() -> None:

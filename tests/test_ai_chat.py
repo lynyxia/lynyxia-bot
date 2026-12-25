@@ -75,8 +75,15 @@ class FakeAllowlist:
 
 
 class FakeAILogger:
+    def __init__(self) -> None:
+        self.errors: list[str] = []
+        self.metas: list[tuple[str | None, object]] = []
+
     def request(self, _messages: object) -> None:
         return None
+
+    def meta(self, finish_reason: str | None, usage: object) -> None:
+        self.metas.append((finish_reason, usage))
 
     def reasoning(self, _text: str | None) -> None:
         return None
@@ -87,8 +94,8 @@ class FakeAILogger:
     def response(self, _text: str | None) -> None:
         return None
 
-    def error(self, _message: str) -> None:
-        return None
+    def error(self, message: str) -> None:
+        self.errors.append(message)
 
     def close(self) -> None:
         return None
@@ -116,6 +123,7 @@ class FakeLLM:
         self.calls: list[list] = []
         self.endpoints: list[str] = []
         self.models: list[str] = []
+        self.max_tokens: list[int | None] = []
 
     async def complete_with_tools(
         self, messages, *, endpoint=None, model=None, tools=(), max_tokens=None
@@ -123,6 +131,7 @@ class FakeLLM:
         self.calls.append(list(messages))
         self.endpoints.append(endpoint)
         self.models.append(model)
+        self.max_tokens.append(max_tokens)
         return self.responses.pop(0)
 
 
@@ -234,6 +243,8 @@ def test_config_defaults(settings) -> None:
         "channel_history",
     ]
     assert config.max_tool_rounds == 5
+    assert config.max_response_tokens is None
+    assert settings.llm.max_response_tokens == 2000
 
 
 def test_persona_name_validation() -> None:
@@ -626,6 +637,124 @@ async def test_chat_survives_a_failing_tool(settings, monkeypatch) -> None:
     assert len(llm.calls) == 2
     tool_message = llm.calls[1][-1]
     assert "lookup failed" in tool_message.content
+
+
+async def test_chat_uses_llm_max_response_tokens_setting(settings, monkeypatch) -> None:
+    settings.llm.max_response_tokens = 1234
+    llm = FakeLLM([LLMResponse(content="Hi!")])
+    module, _channels, allowlist = make_module(
+        settings, monkeypatch, llm=llm, config={"tools": [], "cooldown_seconds": 0}
+    )
+    await module.setup()
+    await allowlist.add("7", "99", "chatter")
+    ctx, _replies = make_chat_ctx()
+
+    await module.on_chat(ctx)
+
+    assert llm.max_tokens == [1234]
+
+
+async def test_module_max_response_tokens_overrides_llm_setting(
+    settings, monkeypatch
+) -> None:
+    settings.llm.max_response_tokens = 1234
+    llm = FakeLLM([LLMResponse(content="Hi!")])
+    module, _channels, allowlist = make_module(
+        settings,
+        monkeypatch,
+        llm=llm,
+        config={"tools": [], "cooldown_seconds": 0, "max_response_tokens": 999},
+    )
+    await module.setup()
+    await allowlist.add("7", "99", "chatter")
+    ctx, _replies = make_chat_ctx()
+
+    await module.on_chat(ctx)
+
+    assert llm.max_tokens == [999]
+
+
+async def test_chat_logs_truncated_response(settings, monkeypatch) -> None:
+    llm = FakeLLM(
+        [
+            LLMResponse(
+                content=None,
+                finish_reason="length",
+                usage={"completion_tokens": 2000},
+            )
+        ]
+    )
+    module, _channels, allowlist = make_module(
+        settings,
+        monkeypatch,
+        llm=llm,
+        config={"tools": [], "cooldown_seconds": 0},
+    )
+    await module.setup()
+    await allowlist.add("7", "99", "chatter")
+    ctx, replies = make_chat_ctx()
+
+    await module.on_chat(ctx)
+
+    assert replies == ["I could not generate a response."]
+    assert module._ai.metas == [("length", {"completion_tokens": 2000})]
+    assert any("truncated" in error for error in module._ai.errors)
+    assert any("max_response_tokens=2000" in error for error in module._ai.errors)
+
+
+async def test_chat_logs_empty_response_without_tool_calls(
+    settings, monkeypatch
+) -> None:
+    llm = FakeLLM([LLMResponse(content=None, finish_reason="stop")])
+    module, _channels, allowlist = make_module(
+        settings,
+        monkeypatch,
+        llm=llm,
+        config={"tools": [], "cooldown_seconds": 0},
+    )
+    await module.setup()
+    await allowlist.add("7", "99", "chatter")
+    ctx, replies = make_chat_ctx()
+
+    await module.on_chat(ctx)
+
+    assert replies == ["I could not generate a response."]
+    assert any("no content and no tool calls" in error for error in module._ai.errors)
+
+
+async def test_chat_logs_exhausted_tool_rounds(settings, monkeypatch) -> None:
+    tool_call = LLMResponse(
+        content=None,
+        finish_reason="tool_calls",
+        tool_calls=[ToolCall(id="call-1", name="fake_tool", arguments={})],
+    )
+    llm = FakeLLM([tool_call, tool_call])
+    module, _channels, allowlist = make_module(
+        settings,
+        monkeypatch,
+        llm=llm,
+        config={"tools": [], "cooldown_seconds": 0, "max_tool_rounds": 2},
+    )
+    await module.setup()
+    await allowlist.add("7", "99", "chatter")
+
+    class FakeTool:
+        name = "fake_tool"
+        description = "A test tool"
+        parameters = {"type": "object", "properties": {}}
+
+        async def execute(self, _arguments: dict, _ctx: CommandContext) -> str:
+            return "tool result"
+
+    tool = FakeTool()
+    module._tools.append(tool)
+    module._tool_map[tool.name] = tool
+    ctx, replies = make_chat_ctx()
+
+    await module.on_chat(ctx)
+
+    assert replies == ["I could not generate a response."]
+    assert any("did not produce a final response" in error for error in module._ai.errors)
 
 
 async def test_chat_prompt_identifies_requester_and_time(settings, monkeypatch) -> None:

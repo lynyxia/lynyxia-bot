@@ -137,6 +137,8 @@ class LLMSettings(BaseModel):
     default_endpoint: str | None = None
     timeout_seconds: float = 30.0
     max_response_chars: int = 500
+    # Total completion budget, including reasoning tokens on reasoning models.
+    max_response_tokens: int = Field(default=2000, ge=1, le=8000)
 
     @field_validator("endpoints", mode="before")
     @classmethod

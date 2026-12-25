@@ -35,6 +35,7 @@ class ToolCall:
 @dataclass(frozen=True)
 class LLMResponse:
     content: str | None
+    finish_reason: str | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
     reasoning: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)

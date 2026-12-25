@@ -27,6 +27,9 @@ class AILogger:
     def request(self, messages: object) -> None:
         self.log.info("REQUEST %s", messages)
 
+    def meta(self, finish_reason: str | None, usage: object) -> None:
+        self.log.info("META finish_reason=%s usage=%s", finish_reason, usage)
+
     def reasoning(self, text: str | None) -> None:
         if text:
             self.log.info("THINKING %s", text)

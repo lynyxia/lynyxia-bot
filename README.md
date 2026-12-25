@@ -227,6 +227,7 @@ All variables are read in `src/bot/config.py`. Nested settings use `__`.
 | `BOT_LLM__ENDPOINTS` | JSON object of named endpoints (`base_url`, `api_key`, optional `default_model`) |
 | `BOT_LLM__DEFAULT_ENDPOINT` | Endpoint used when a channel has no explicit model (defaults to the first configured) |
 | `BOT_LLM__TIMEOUT_SECONDS`, `BOT_LLM__MAX_RESPONSE_CHARS` | Shared LLM adapter settings |
+| `BOT_LLM__MAX_RESPONSE_TOKENS` | Total completion token budget per request, including reasoning tokens (default 2000) |
 | `BOT_LOGGING__LEVEL` | Root log level (e.g. `INFO`) |
 | `BOT_CHAT__MIN_INTERVAL_SECONDS` | Minimum gap between outgoing chat messages (default `1.5`) |
 | `BOT_CHAT__QUEUE_MAXSIZE` | Bounded outbound send queue size |
@@ -431,7 +432,8 @@ The last three only ever read the **current channel's** history, exclude the
 bot's own messages and cap their output, so they cannot pull data from other
 channels or flood the model's context. The model judges subjective questions
 from that evidence — none of these tools compute a "funniness score". For long
-rankings, raise `max_response_tokens` (default 500, so the reply stays short).
+rankings, raise `BOT_LLM__MAX_RESPONSE_TOKENS` (default 2000; reasoning tokens
+count toward this budget, so a small value can starve the reply).
 
 Requests, model reasoning (when the endpoint provides it), tool calls/results
 and final responses are written to `logs/ai.log` via a rotating logger. Docker

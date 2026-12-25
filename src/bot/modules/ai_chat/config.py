@@ -11,7 +11,8 @@ class AIChatConfig(BaseModel):
     cooldown_seconds: float = Field(default=5.0, ge=0, le=300)
     max_context_messages: int = Field(default=20, ge=1, le=200)
     max_thread_messages: int = Field(default=20, ge=1, le=200)
-    max_response_tokens: int = Field(default=500, ge=1, le=8000)
+    # Optional override; falls back to BOT_LLM__MAX_RESPONSE_TOKENS.
+    max_response_tokens: int | None = Field(default=None, ge=1, le=8000)
     # Three tool calls plus the final answer need four rounds.
     max_tool_rounds: int = Field(default=5, ge=1, le=10)
     tools: list[str] = Field(

@@ -106,7 +106,8 @@ class OpenAILLMProvider:
         if tools:
             kwargs["tools"] = self._tool_payload(tools)
         response = await self._client(endpoint).chat.completions.create(**kwargs)
-        message = response.choices[0].message
+        choice = response.choices[0]
+        message = choice.message
 
         tool_calls = []
         for call in getattr(message, "tool_calls", None) or ():
@@ -124,6 +125,7 @@ class OpenAILLMProvider:
         usage = getattr(response, "usage", None)
         return LLMResponse(
             content=message.content,
+            finish_reason=getattr(choice, "finish_reason", None),
             tool_calls=tool_calls,
             reasoning=reasoning,
             usage=usage.model_dump() if hasattr(usage, "model_dump") else {},

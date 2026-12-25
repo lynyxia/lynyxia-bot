@@ -353,6 +353,11 @@ class AIChatModule(Module):
             for tool in self._tools
         ]
 
+        max_tokens = (
+            self.config.max_response_tokens
+            if self.config.max_response_tokens is not None
+            else self.context.settings.llm.max_response_tokens
+        )
         final: str | None = None
         for _round in range(self.config.max_tool_rounds):
             self._ai.request(messages)
@@ -362,16 +367,28 @@ class AIChatModule(Module):
                     endpoint=endpoint,
                     model=model,
                     tools=tool_definitions,
-                    max_tokens=self.config.max_response_tokens,
+                    max_tokens=max_tokens,
                 )
             except Exception as exc:
                 self._ai.error(f"LLM request failed: {type(exc).__name__}")
                 await ctx.reply("Sorry, the AI service is unavailable right now.")
                 return
 
+            self._ai.meta(response.finish_reason, response.usage)
             self._ai.reasoning(response.reasoning)
+            if response.finish_reason == "length":
+                self._ai.error(
+                    "LLM response truncated (finish_reason=length, "
+                    f"max_response_tokens={max_tokens})"
+                )
+                break
             if not response.tool_calls:
                 final = response.content
+                if not (final and final.strip()):
+                    self._ai.error(
+                        "LLM returned no content and no tool calls "
+                        f"(finish_reason={response.finish_reason})"
+                    )
                 break
 
             messages.append(
@@ -410,6 +427,11 @@ class AIChatModule(Module):
                         role="tool", tool_call_id=call.id, content=result
                     )
                 )
+        else:
+            self._ai.error(
+                "LLM did not produce a final response after "
+                f"{self.config.max_tool_rounds} round(s)"
+            )
 
         final = (final or "I could not generate a response.").strip()
         self._ai.response(final)
