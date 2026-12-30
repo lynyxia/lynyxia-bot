@@ -225,6 +225,10 @@ class LiveSettings(BaseModel):
     """Per-channel live-mode restriction settings."""
 
     enabled: bool = True
+    # How often to poll Helix for stream status. Stream state is polled rather
+    # than tracked with EventSub stream subscriptions because the WebSocket
+    # subscription cost limit is too small for reliable resubscription.
+    poll_interval_seconds: float = Field(default=60.0, ge=30, le=120)
     # Commands that work even while the streamer is live, so owners and admins
     # can always manage the bot (e.g. restore output or edit the pass list).
     exempt_commands: list[str] = Field(

@@ -145,6 +145,7 @@ def test_report_settings_normalize_url_prefix() -> None:
 def test_live_gate_defaults_and_list_normalization() -> None:
     live = LiveSettings()
     assert live.enabled is True
+    assert live.poll_interval_seconds == 60.0
     assert set(live.exempt_commands) == {
         "chatset",
         "livepass",
@@ -152,6 +153,12 @@ def test_live_gate_defaults_and_list_normalization() -> None:
         "guess",
     }
     assert LiveSettings(exempt_commands="livepass").exempt_commands == ["livepass"]
+    assert LiveSettings(poll_interval_seconds=30).poll_interval_seconds == 30.0
+    assert LiveSettings(poll_interval_seconds=120).poll_interval_seconds == 120.0
+    with pytest.raises(ValidationError):
+        LiveSettings(poll_interval_seconds=29)
+    with pytest.raises(ValidationError):
+        LiveSettings(poll_interval_seconds=121)
 
 
 def test_llm_endpoints_are_normalized_and_secrets_redacted() -> None:

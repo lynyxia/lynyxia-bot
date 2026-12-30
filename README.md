@@ -347,12 +347,15 @@ play an already running game while live, but starting one with `!hangman`
 remains gated. `BOT_LIVE__ENABLED=false` turns the feature off globally;
 `BOT_LIVE__EXEMPT_COMMANDS` overrides the exempt list.
 
-Live state is tracked per channel via EventSub `stream.online` /
-`stream.offline` subscriptions and cached in memory. Because EventSub only
-reports transitions, current state is hydrated from Helix at startup; API
-failures fail open (channels are treated as offline), so a Twitch outage never
-locks users out. Pass lists are stored in PostgreSQL (`live_passes`) and
-survive restarts. Blocked users are ignored silently.
+Live state is polled from Helix (`/helix/streams`) every
+`BOT_LIVE__POLL_INTERVAL_SECONDS` seconds (default `60`, allowed `30`–`120`)
+and cached in memory. It is also hydrated at startup and after an EventSub
+websocket reconnect, so missed stream transitions cannot leave the gate stuck.
+Stream state does not use EventSub subscriptions, avoiding the WebSocket
+subscription cost limit; EventSub is only used for chat messages. API failures
+fail open when no state is known, so a Twitch outage never locks users out.
+Pass lists are stored in PostgreSQL (`live_passes`) and survive restarts.
+Blocked users are ignored silently.
 
 ### AI chat settings
 

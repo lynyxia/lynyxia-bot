@@ -122,6 +122,7 @@ class Application:
             chat_sender=self.chat_queue,
             output_gate=self.output_gate,
             live_status=self.live_status,
+            live_poll_interval_seconds=self.settings.live.poll_interval_seconds,
             adapter=adapter,
             prefix="!",
         )

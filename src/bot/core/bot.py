@@ -17,16 +17,13 @@ import asyncio
 import logging
 import re
 from collections.abc import Sequence
+from contextlib import suppress
 from typing import Any
 from urllib.parse import urlencode
 
 from aiohttp import web
 from twitchio import Scopes
-from twitchio.eventsub import (
-    ChatMessageSubscription,
-    StreamOfflineSubscription,
-    StreamOnlineSubscription,
-)
+from twitchio.eventsub import ChatMessageSubscription
 from twitchio.ext import commands
 from twitchio.web import AiohttpAdapter
 
@@ -83,6 +80,7 @@ class BotClient(commands.Bot):
         chat_sender: ChatSender | None = None,
         output_gate: Any | None = None,
         live_status: Any | None = None,
+        live_poll_interval_seconds: float = 60.0,
         **kwargs: Any,
     ) -> None:
         self._client_id = client_id
@@ -105,11 +103,13 @@ class BotClient(commands.Bot):
         self._chat_sender = chat_sender or DirectChatSender()
         self._output_gate = output_gate
         self._live_status = live_status
+        self._live_poll_interval = live_poll_interval_seconds
+        self._live_poll_task: asyncio.Task[None] | None = None
+        self._live_welcome_session_id: str | None = None
         self._authorized_channels: set[str] = set()
         self._warned_channels: set[str] = set()
         self._fallback_warned_channels: set[str] = set()
         self._chat_subscribed = False
-        self._stream_subscribed = False
         self._subscribe_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
@@ -274,8 +274,8 @@ class BotClient(commands.Bot):
                 return
             await self._persist_token()
             await self._subscribe_chat()
-            await self._subscribe_stream_status()
             await self._hydrate_live_status()
+            self._start_live_polling()
             log.info("Twitch authorization completed for bot user %s", self.bot_id)
             return
 
@@ -331,56 +331,56 @@ class BotClient(commands.Bot):
                 "Subscribed to %s channel(s): %s", len(self.channel_ids), self.channel_ids
             )
 
-    async def _subscribe_stream_status(self) -> None:
-        """Track live/offline transitions for every configured channel."""
-        if self._stream_subscribed or self._live_status is None:
-            return
-        async with self._subscribe_lock:
-            if self._stream_subscribed:
-                return
-            for channel_id in self.channel_ids:
-                for subscription in (
-                    StreamOnlineSubscription(broadcaster_user_id=channel_id),
-                    StreamOfflineSubscription(broadcaster_user_id=channel_id),
-                ):
-                    try:
-                        await self.subscribe_websocket(subscription)
-                    except Exception:
-                        log.error(
-                            "Failed to subscribe to stream status for channel %s",
-                            channel_id,
-                        )
-                        return
-            self._stream_subscribed = True
-            log.info(
-                "Subscribed to stream status for %s channel(s)", len(self.channel_ids)
-            )
-
     async def _hydrate_live_status(self) -> None:
-        """Fetch the current stream state; EventSub only reports transitions."""
+        """Fetch the current stream state from Helix."""
         if self._live_status is not None:
             await self._live_status.hydrate(self.http, self.channel_ids)
 
-    async def event_stream_online(self, payload: Any) -> None:
+    def _start_live_polling(self) -> None:
         if self._live_status is None:
             return
-        channel_id = str(getattr(getattr(payload, "broadcaster", None), "id", "") or "")
-        if channel_id:
-            self._live_status.set_live(channel_id, True)
+        if self._live_poll_task is None or self._live_poll_task.done():
+            self._live_poll_task = asyncio.create_task(
+                self._poll_live_status(), name="live-status-poller"
+            )
 
-    async def event_stream_offline(self, payload: Any) -> None:
-        if self._live_status is None:
-            return
-        channel_id = str(getattr(getattr(payload, "broadcaster", None), "id", "") or "")
-        if channel_id:
-            self._live_status.set_live(channel_id, False)
+    async def _poll_live_status(self) -> None:
+        while True:
+            await asyncio.sleep(self._live_poll_interval)
+            try:
+                await self._hydrate_live_status()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Could not poll live status")
+
+    async def _stop_live_polling(self) -> None:
+        task = self._live_poll_task
+        self._live_poll_task = None
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    async def event_websocket_welcome(self, payload: Any) -> None:
+        """Re-hydrate live status after EventSub reconnects.
+
+        The first welcome belongs to the initial connection, which is hydrated
+        during setup; a new session ID means the websocket was re-established
+        and any stream transitions during the gap may have been missed.
+        """
+        session_id = str(getattr(payload, "id", "") or "")
+        previous = self._live_welcome_session_id
+        self._live_welcome_session_id = session_id
+        if previous is not None and session_id and session_id != previous:
+            await self._hydrate_live_status()
 
     async def setup_hook(self) -> None:
         """Subscribe if a token exists, otherwise request authorization."""
         if self.bot_id in self.tokens:
             await self._subscribe_chat()
-            await self._subscribe_stream_status()
             await self._hydrate_live_status()
+            self._start_live_polling()
         else:
             log.warning(
                 "Twitch authorization required. Open this URL once and log in as "
@@ -397,6 +397,10 @@ class BotClient(commands.Bot):
                 channel_id,
                 self.channel_authorization_url(),
             )
+
+    async def close(self, **options: Any) -> None:
+        await self._stop_live_polling()
+        await super().close(**options)
 
     async def event_ready(self) -> None:
         name = getattr(self.user, "name", None) or self.bot_id

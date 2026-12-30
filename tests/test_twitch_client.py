@@ -1,5 +1,6 @@
 """Checks the TwitchIO 3.x EventSub and OAuth integration."""
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
@@ -62,6 +63,7 @@ def make_bot(
     chat_sender=None,
     output_gate=None,
     live_status=None,
+    live_poll_interval_seconds: float = 60.0,
 ) -> BotClient:
     return BotClient(
         router=router or EventRouter(),
@@ -79,6 +81,7 @@ def make_bot(
         chat_sender=chat_sender,
         output_gate=output_gate,
         live_status=live_status,
+        live_poll_interval_seconds=live_poll_interval_seconds,
         prefix="!",
     )
 
@@ -969,7 +972,7 @@ async def test_bot_ignores_its_own_messages(settings) -> None:
     assert seen == []
 
 
-async def test_setup_hook_subscribes_to_stream_status_when_enabled(settings) -> None:
+async def test_setup_hook_subscribes_to_chat_only_and_hydrates(settings) -> None:
     bot = make_bot(settings, live_status=LiveStatusService())
     stored_token(bot)
     bot.subscribe_websocket = AsyncMock()  # type: ignore[method-assign]
@@ -980,22 +983,44 @@ async def test_setup_hook_subscribes_to_stream_status_when_enabled(settings) -> 
     conditions = [call.args[0].condition for call in bot.subscribe_websocket.await_args_list]
     assert conditions == [
         {"broadcaster_user_id": "7", "user_id": "42"},
-        {"broadcaster_user_id": "7"},
-        {"broadcaster_user_id": "7"},
     ]
+    bot._hydrate_live_status.assert_awaited_once()
+    assert bot._live_poll_task is not None
+    await bot._stop_live_polling()
+
+
+async def test_websocket_reconnect_hydrates_live_status(settings) -> None:
+    bot = make_bot(settings, live_status=LiveStatusService())
+    bot._hydrate_live_status = AsyncMock()  # type: ignore[method-assign]
+
+    await bot.event_websocket_welcome(SimpleNamespace(id="session-1"))
+    bot._hydrate_live_status.assert_not_awaited()
+
+    await bot.event_websocket_welcome(SimpleNamespace(id="session-2"))
     bot._hydrate_live_status.assert_awaited_once()
 
 
-async def test_stream_events_update_live_status(settings) -> None:
+async def test_live_status_polling_refreshes_live_status(settings) -> None:
     status = LiveStatusService()
-    bot = make_bot(settings, live_status=status)
-    payload = SimpleNamespace(broadcaster=SimpleNamespace(id="7"))
+    bot = make_bot(
+        settings,
+        live_status=status,
+        live_poll_interval_seconds=0.01,
+    )
+    refreshed = asyncio.Event()
 
-    await bot.event_stream_online(payload)
+    async def hydrate() -> None:
+        status.set_live("7", True)
+        refreshed.set()
+
+    bot._hydrate_live_status = hydrate  # type: ignore[method-assign]
+    bot._start_live_polling()
+
+    await asyncio.wait_for(refreshed.wait(), timeout=1)
+    await bot._stop_live_polling()
+
     assert status.is_live("7") is True
-
-    await bot.event_stream_offline(payload)
-    assert status.is_live("7") is False
+    assert bot._live_poll_task is None
 
 
 async def test_command_gate_blocks_handler_but_message_is_still_logged(settings) -> None:
