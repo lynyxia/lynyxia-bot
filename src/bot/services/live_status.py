@@ -25,12 +25,15 @@ class LiveStatusService:
         return bool(self._live.get(channel_id, False))
 
     def set_live(self, channel_id: str, live: bool) -> None:
-        self._live[channel_id] = bool(live)
-        log.info(
-            "Channel %s is now %s",
-            channel_id,
-            "live" if live else "offline",
-        )
+        value = bool(live)
+        changed = self._live.get(channel_id) != value
+        self._live[channel_id] = value
+        if changed:
+            log.info(
+                "Channel %s is now %s",
+                channel_id,
+                "live" if value else "offline",
+            )
 
     async def hydrate(self, http: Any, channel_ids: Sequence[str]) -> None:
         """Fetch current stream state once; fail open on any error."""
@@ -44,13 +47,32 @@ class LiveStatusService:
                     streamer_id = str(getattr(user, "id", "") or "")
                     if streamer_id:
                         live_ids.add(streamer_id)
+                first_hydration = not self._live
+                changed: list[tuple[str, bool]] = []
                 for channel_id in channel_ids:
-                    self._live[channel_id] = channel_id in live_ids
-                log.info(
-                    "Hydrated live status for %s channel(s): %s live",
-                    len(channel_ids),
-                    len(live_ids),
-                )
+                    live = channel_id in live_ids
+                    previous = self._live.get(channel_id)
+                    if previous is not None and previous != live:
+                        changed.append((channel_id, live))
+                    self._live[channel_id] = live
+                if first_hydration:
+                    log.info(
+                        "Hydrated live status for %s channel(s): %s live",
+                        len(channel_ids),
+                        len(live_ids),
+                    )
+                else:
+                    for channel_id, live in changed:
+                        log.info(
+                            "Channel %s is now %s",
+                            channel_id,
+                            "live" if live else "offline",
+                        )
+                    log.debug(
+                        "Hydrated live status for %s channel(s): %s live",
+                        len(channel_ids),
+                        len(live_ids),
+                    )
             except Exception:
                 log.exception(
                     "Could not hydrate stream status; treating channels as offline"

@@ -151,6 +151,20 @@ async def test_live_status_hydration_fails_open() -> None:
     assert status.is_live("7") is False
 
 
+async def test_live_status_logs_only_on_change(caplog) -> None:
+    status = LiveStatusService()
+    with caplog.at_level(logging.INFO, logger="bot.services.live_status"):
+        await status.hydrate(FakeStreamHttp([]), ["7"])
+        caplog.clear()
+        await status.hydrate(FakeStreamHttp([]), ["7"])
+        assert "Hydrated live status" not in caplog.text
+        await status.hydrate(FakeStreamHttp(["7"]), ["7"])
+        assert "Channel 7 is now live" in caplog.text
+        caplog.clear()
+        await status.hydrate(FakeStreamHttp(["7"]), ["7"])
+        assert caplog.text == ""
+
+
 # ---------------------------------------------------------------------------
 # Command gate
 # ---------------------------------------------------------------------------
